@@ -198,3 +198,6 @@ After listening on the emulator (phase6l = A vs phase7-synth = B), the owner pre
 - 2026-11-26 (owner): the title card offers Story, Sandbox and Play together (layout A with handprints); Story goes straight in, and leaving Story chosen there returns to the title card. The sandbox's opening waits until Sandbox is chosen.
 - 2026-11-26 (owner): Story is on the menu's first row; the floating Play Story sign is removed.
 - 2026-11-26 (owner): in the boss fight every friend should have a target: the Grumble sends a little Discord for a friend that can't crack the current shell. Easy aim on/off made clearly different.
+- 2026-11-30 (owner): the collectible card looks like a trading card, its instrument pictured in the top third; the picture is flat (2D), not a model popping out; the handpan is tipped toward the player so its centre and dimples show.
+- 2026-11-30 (owner): Story always starts at Level 1 (only three levels); reached levels can be chosen on the first card. The title sign is life size (scale 1.0, was 0.85) at the same distance. Discords freeze when a level is lost.
+- 2026-11-30 (owner): v6.2 for the other developers starts Story from scratch: story progress saved by an earlier build is cleared once (StoryDirector.ProgressVersion 2), so no cards show until levels are won.

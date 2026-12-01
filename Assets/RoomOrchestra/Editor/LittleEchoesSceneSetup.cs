@@ -948,7 +948,7 @@ namespace RoomOrchestra.EditorTools
         // hand on it"; then, of a sign that glided up to hands: "that was scary... it should be static but close at the
         // start"): at arm's reach, a little smaller than life so it fits the view, its feet on the ground. It never moves
         // until Start sends it into the cloud.
-        const float TitleScale = 0.85f, TitleCardHeight = 1.4f; // the card's middle above the ground at full size (m)
+        const float TitleScale = 1.0f, TitleCardHeight = 1.4f; // 1.0 life size (owner, 2026-11-30: "a little bit larger and taller"; was 0.85), at the same distance // the card's middle above the ground at full size (m)
         static readonly Vector3 TitleCardAt = new Vector3(0f, TitleCardHeight * TitleScale, 0.85f); // 0.65, then 0.74, were "a little too close" (owner; V4 review); 0.85 is still a straight-arm reach
         /// <summary>The sign's top rail with its vine, above the card's middle (m): the friends stand on it.</summary>
         const float TitleRailTop = 0.398f; // the rail top (1.535 m in Blender x 1.173) less 2 mm: flush, no gap
