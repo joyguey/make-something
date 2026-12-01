@@ -76,6 +76,8 @@ Cut order if late: Chord Discords, boss phases, Level 3. Sandbox and Battle must
 
 - 2026-11-26: v6.1 (code 45): Story on the menu's first row (the floating sign removed; collected cards on Story's first card); leaving Story chosen on the title goes back to the title (the sandbox's opening waits until Sandbox is chosen); boss fight sends a little Discord for a friend that can't crack the shell; Easy aim on/off made clearly different; room-filling warnings; button pinch during play after a short look; flick grace for snaps that peak against the thumb; a press held over Leave no longer reaches the sandbox; story music always on the handpan. EditMode 305/305, PlayMode 130/130. Release notes `docs/RELEASE_NOTES_v6.1.md`.
 
+- **v6.2 (2026-11-30):** collectible trading cards (StoryCard: themed frame, flat instrument picture in the top third against the level's sky, role pill, origin ribbon, history facts, foil sheen); Story always starts at Level 1; Discords freeze on a loss; the title sign is life size; story progress from earlier builds is cleared once so testers start from scratch.
+
 ## Next
 1. Owner tests the title choices, the battle tune ideas, the scan, and Chinese story text; a native Chinese speaker reviews StoryText.
 2. Owner listens to the handpan (and the gentler Flutter on it) in a full sandbox song; shorten its ring if muddy.

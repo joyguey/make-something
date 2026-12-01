@@ -117,20 +117,19 @@ namespace RoomOrchestra.Tests
             story.Leave("test");
         }
         [UnityTest]
-        public IEnumerator OnceTheUduIsRestoredStoryOpensOnLevelTwoTheErhu()
+        public IEnumerator StoryAlwaysOpensOnLevelOneAndReachedLevelsCanBeChosen()
         {
             PlayerPrefs.SetInt(StoryLore.RestoredKey(InstrumentType.Udu), 1);
             var story = StoryDirector.Instance;
             story.Begin();
             yield return null;
-            Assert.AreEqual(1, story.LevelIndex, "the first instrument still to mend");
-            Assert.AreEqual(2, story.Level.Number);
+            Assert.AreEqual(0, story.LevelIndex, "from the beginning, though Level 2 is open (owner, 2026-11-30)");
             Assert.AreEqual(StoryDirector.Stage.Intro, story.Current);
-            var back = Object.FindObjectsByType<StoryButton>(FindObjectsSortMode.None).FirstOrDefault(b => b.name == "LevelButton");
-            Assert.IsNotNull(back, "Level 1 can still be chosen");
-            back.Press();
+            var next = Object.FindObjectsByType<StoryButton>(FindObjectsSortMode.None).FirstOrDefault(b => b.name == "LevelButton");
+            Assert.IsNotNull(next, "Level 2 can be chosen");
+            next.Press();
             yield return null;
-            Assert.AreEqual(0, story.LevelIndex);
+            Assert.AreEqual(1, story.LevelIndex);
             Assert.AreEqual(StoryDirector.Stage.Intro, story.Current, "on its card");
             story.Leave("test");
             PlayerPrefs.DeleteKey(StoryLore.RestoredKey(InstrumentType.Udu));

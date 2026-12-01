@@ -159,8 +159,27 @@ namespace RoomOrchestra
         void OnEnable() => Instance = this;
         void OnDisable() { if (Instance == this) Instance = null; }
 
+        /// <summary>Which story save this build expects. Older saves are wiped once, so everyone starts Story from
+        /// scratch with no cards (owner, 2026-11-30, v6.2 for the other developers: "they should have to start the
+        /// story from scratch so there shouldn't be any cards displayed until they beat the levels").</summary>
+        public const string ProgressVersionPref = "LittleEchoes.Story.ProgressVersion";
+        public const int ProgressVersion = 2;
+
+        /// <summary>Clears the restored instruments saved by an earlier build, once; true when it did.</summary>
+        public static bool ResetOldProgress()
+        {
+            if (PlayerPrefs.GetInt(ProgressVersionPref, 0) >= ProgressVersion) return false;
+            foreach (InstrumentType instrument in System.Enum.GetValues(typeof(InstrumentType)))
+                PlayerPrefs.DeleteKey(StoryLore.RestoredKey(instrument));
+            PlayerPrefs.SetInt(ProgressVersionPref, ProgressVersion);
+            PlayerPrefs.Save();
+            Debug.Log("[RoomOrchestra] Story: progress from an earlier version cleared; Story starts from scratch");
+            return true;
+        }
+
         void Start()
         {
+            ResetOldProgress();
             Easy = PlayerPrefs.GetInt(EasyPref, 0) == 1;
             StoryArt.PrepareFriends(transform);
             m_Audio = new GameObject("StoryAudio").AddComponent<StoryAudio>();
@@ -191,9 +210,9 @@ namespace RoomOrchestra
             if (m_Router != null) m_Router.enabled = false; // the sandbox's taps pause; its pointer source is still read here
             EchoConductor.Instance?.SetSongMuted(true);
             HideSandbox();
+            // always from the beginning (owner, 2026-11-30: "it should start at the beginning... there's only 3
+            // levels"); the levels already reached can still be chosen on the first card
             m_LevelIndex = 0;
-            for (int i = 0; i < StoryLore.Levels.Length; i++) if (Open(i)) m_LevelIndex = i;   // the furthest level reached
-            for (int i = 0; i < StoryLore.Levels.Length; i++) if (Open(i) && !Restored(i)) { m_LevelIndex = i; break; } // or the first still to mend
             BuildStage();
             StartLevel();
             Debug.Log($"[RoomOrchestra] Story: started Level {m_LevelIndex + 1} (easy aim {(Easy ? "on" : "off")}; camera on story only: {CameraOnStory})");
@@ -499,15 +518,41 @@ namespace RoomOrchestra
         void ShowCollectCard()
         {
             ClearCard();
-            m_Card = StoryArt.Card(m_Root, Lore.Instrument, TheInstrument, T("Restored! Collect its card to read its story."), 0.55f, 0.62f, bodySize: 0.04f);
-            StoryButton.Create(m_Card, new Vector3(0f, -0.22f, -0.02f), StoryArt.CardGold, StoryArt.CardInk, CollectCard, "CardButton").SetLabel(T("Collect")); // on the card, clear of the ring
+            // the card itself, small, its history waiting: "Restored!" where the history will be
+            m_Card = StoryCard.Build(m_Root, Lore.Instrument, CardWords(m_LevelIndex, T("Restored! Collect its card to read its story.")), CollectScale, bodySize: 0.07f);
+            StoryButton.Create(m_Card, new Vector3(0f, -StoryCard.Height * CollectScale * 0.5f + 0.09f, -0.03f), StoryArt.CardGold, StoryArt.CardInk, CollectCard, "CardButton").SetLabel(T("Collect")); // on the card, clear of the ring
             PlaceCard(m_Card);
         }
 
-        string FullCardText() => FullCardText(Lore);
+        /// <summary>The collect card's size against the full card (it must stay clear of the ring).</summary>
+        const float CollectScale = 0.46f, FullScale = 0.95f;
 
-        static string FullCardText(InstrumentLore lore) =>
-            F("{0} from {1}.", T(lore.Kind), T(lore.People)) + "\n\n" + string.Join("\n\n", System.Linq.Enumerable.Select(lore.Facts, T));
+        /// <summary>The collectible card's words for level <paramref name="index"/> (owner, 2026-11-30: a fancier,
+        /// trading-card look, the instrument in the top third). <paramref name="body"/> replaces its history.</summary>
+        StoryCard.Words CardWords(int index, string body = null)
+        {
+            var lore = StoryLore.Levels[index];
+            var level = StoryLevel.All[Mathf.Clamp(index, 0, StoryLevel.All.Length - 1)];
+            return new StoryCard.Words
+            {
+                Name = Chinese ? UiText.Name(lore.Instrument, UiLanguage.Chinese) : lore.Name,
+                Role = T(lore.Role.ToString()),
+                Ribbon = F("{0} from {1}.", T(lore.Kind), T(lore.People)),
+                Body = body ?? string.Join("\n", System.Linq.Enumerable.Select(lore.Facts, T)),
+                Footer = F("Level {0} · {1}", index + 1, T(level.Name)),
+                Number = $"{index + 1}/{StoryLore.Levels.Length}",
+            };
+        }
+
+        /// <summary>The full card, opened: placed a little higher, its Close button under it.</summary>
+        void ShowFullCard(int index, System.Action close)
+        {
+            m_Card = StoryCard.Build(m_Root, StoryLore.Levels[index].Instrument, CardWords(index), FullScale);
+            StoryButton.Create(m_Card, new Vector3(0f, -StoryCard.Height * FullScale * 0.5f - 0.08f, -0.01f), StoryArt.CardGold, StoryArt.CardInk, close, "CardButton").SetLabel(T("Close"));
+            PlaceCard(m_Card);
+            m_Card.position += Vector3.up * 0.12f * m_StageScale;
+        }
+
 
         /// <summary>A collected card, opened from the intro card; Close goes back to it.</summary>
         void ShowCollectedCard(int index)
@@ -515,11 +560,7 @@ namespace RoomOrchestra
             if (Current != Stage.Intro) return;
             UiSounds.Play(UiSound.Open, CardSpot);
             ClearCard();
-            var lore = StoryLore.Levels[index];
-            m_Card = StoryArt.Card(m_Root, lore.Instrument, Chinese ? UiText.Name(lore.Instrument, UiLanguage.Chinese) : $"The {lore.Name}", FullCardText(lore), 1.05f, 1.42f, bodySize: 0.034f);
-            StoryButton.Create(m_Card, new Vector3(0f, -0.8f, -0.01f), StoryArt.CardGold, StoryArt.CardInk, () => { UiSounds.Play(UiSound.Close, CardSpot); ShowIntroCard(); }, "CardButton").SetLabel(T("Close"));
-            PlaceCard(m_Card);
-            m_Card.position += Vector3.up * 0.12f * m_StageScale;
+            ShowFullCard(index, () => { UiSounds.Play(UiSound.Close, CardSpot); ShowIntroCard(); });
         }
 
         void CollectCard()
@@ -527,10 +568,7 @@ namespace RoomOrchestra
             UiSounds.Play(UiSound.Place, CardSpot);
             SaveRestored();
             ClearCard();
-            m_Card = StoryArt.Card(m_Root, Lore.Instrument, TheInstrument, FullCardText(), 1.05f, 1.42f, bodySize: 0.034f);
-            StoryButton.Create(m_Card, new Vector3(0f, -0.8f, -0.01f), StoryArt.CardGold, StoryArt.CardInk, CloseCard, "CardButton").SetLabel(T("Close"));
-            PlaceCard(m_Card);
-            m_Card.position += Vector3.up * 0.12f * m_StageScale;
+            ShowFullCard(m_LevelIndex, CloseCard);
             // the card has the stage to itself while it is open
             m_SaidBeforeCard = m_Caption.text; Say("");
             if (m_EndStars != null) m_EndStars.SetActive(false);
@@ -738,8 +776,8 @@ namespace RoomOrchestra
             }
 
             RunStage(now, head.position);
-            MoveDiscords(head.position, dt, now);
-            MoveGrumble(head.position, now);
+            // once lost, the Discords freeze where they are (owner, 2026-11-30: they kept walking in behind "Oh no!")
+            if (Current != Stage.Lost) { MoveDiscords(head.position, dt, now); MoveGrumble(head.position, now); }
             MoveShots(dt, now, head.position);
             MoveBits(now, dt);
             MoveNotes(now);
@@ -1023,7 +1061,8 @@ namespace RoomOrchestra
             // the journey: the friends walk on between waves (the meadow slides past, the World Tree comes nearer) and
             // stop to face the Discords while a wave is on
             float travel = Paused || Current == Stage.Lost ? 0f : Current == Stage.Won ? 0.35f : Current == Stage.Intro || Current == Stage.WaveCue ? 0.22f : 0f;
-            m_World?.Scroll(travel, dt);
+            bool frightened = !Paused && (Current == Stage.Wave || Current == Stage.BossCue || Current == Stage.Boss); // stopped by the Discords
+            m_World?.Scroll(travel, dt, frightened);
             if (Level != null)
             {
                 float want = Current == Stage.Won ? 1f : (WaveIndex + (Current == Stage.BossCue || Current == Stage.Boss ? 1f : 0f)) / (Level.Waves.Count + 1f);
@@ -1598,17 +1637,6 @@ namespace RoomOrchestra
             if (Camera.main != null) return Camera.main.transform;
             if (s_NoHead == null) s_NoHead = new GameObject("StoryNoHead").transform;
             return s_NoHead;
-        }
-    }
-
-    /// <summary>Menu > Story (owner, 2026-11-26: "place an option there to play the story mode" on the menu's first row;
-    /// the floating Play Story sign is gone): closes the menu and opens story mode.</summary>
-    public class StoryMenuButton : MonoBehaviour, IPressable
-    {
-        public void Press()
-        {
-            MenuTray.Instance?.SetOpen(false);
-            StoryDirector.Instance?.Begin();
         }
     }
 
