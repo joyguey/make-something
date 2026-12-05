@@ -20,7 +20,11 @@ namespace RoomOrchestra
     /// </summary>
     public class EchoBattleDirector : MonoBehaviour
     {
-        public const float ParkedScale = 0.12f, ResultSeconds = 2.5f; // 12%: the street card still fits the cloud, and its thinnest drip stays above 1 mm
+        public const float ParkedScale = 0.08f, ResultSeconds = 1.5f; // of the card's 1.5x size: 12% of the original, so it still fits the cloud and its thinnest drip stays above 1 mm
+        /// <summary>The other player's call starts at a bar at least this far ahead (s), so no note is scheduled in the past.</summary>
+        public const float ListenLead = 0.4f;
+        /// <summary>How loud the other player's call plays from the card itself (it also sounds on the furniture, softer).</summary>
+        public const float HeardOnCard = 0.9f, HeardOnFurniture = 0.5f;
         /// <summary>After this long without the other headset, the card says what to check.</summary>
         public const float StillLookingSeconds = 20f;
 
@@ -57,6 +61,36 @@ namespace RoomOrchestra
         float m_SayAgainAt = -1f;
         float m_PairingSince;
         bool m_StillLookingSaid;
+        // a turn: when its bars started, the words at its top, what the counter last showed
+        long m_ListenEnd = -1;
+        double m_RecordStartDsp, m_RecordEndDsp;
+        string m_Headline;
+        int m_LeftShown = -1, m_SecondsShown = -1;
+        List<PhraseNote> m_Heard = new();
+        int m_HeardShown = -1;
+        AudioSource[] m_CardVoices;
+        int m_NextCardVoice;
+        float m_PulseUntil = -1f;
+        const float PulseSeconds = 1.2f;
+        // HOST or JOIN pressed while the opening or the instrument placing is still going: the battle opens once it's done
+        EchoBattleLink.Role? m_PendingRole;
+        float m_PendingSince;
+        /// <summary>The longest a HOST or JOIN press waits for the room to be set up (s), so it can never be stuck.</summary>
+        public const float SetupWaitSeconds = 120f;
+
+        /// <summary>The opening is playing or the instruments are still being placed in the room. A battle started then
+        /// had no instruments to play and its sounds were taken away with the virtual room (headset with a stand-in
+        /// second headset, 2026-12-05: "Play together" on the title began the battle during the opening).</summary>
+        public static bool SetupBusy
+        {
+            get
+            {
+                if (IntroSequence.Instance != null && IntroSequence.Instance.Playing) return true;
+                var furniture = RealFurniture.Instance;
+                var walls = RealWalls.Instance;
+                return furniture != null && walls != null && walls.CanScan && furniture.State != RealFurniture.Phase.Placed;
+            }
+        }
 
         /// <summary>The instruments this battle is played on (the host's).</summary>
         public IReadOnlyList<InstrumentType> Instruments => m_Set;
@@ -136,8 +170,17 @@ namespace RoomOrchestra
             m_ButtonsFor = state;
             bool choosing = state == Phase.Menu || state == Phase.Over;
             foreach (var button in card.GetComponentsInChildren<EchoBattleButton>(true))
-                if (button.ButtonKind != EchoBattleButton.Kind.Leave && button.gameObject.activeSelf != choosing)
-                    button.gameObject.SetActive(choosing);
+            {
+                if (button.ButtonKind == EchoBattleButton.Kind.Leave) continue;
+                bool show = button.ButtonKind switch
+                {
+                    EchoBattleButton.Kind.Done => state == Phase.Recording, // during your turn
+                    EchoBattleButton.Kind.Go => state == Phase.CountIn,     // your turn, when you're ready
+                    EchoBattleButton.Kind.Again => state == Phase.CountIn && m_Echoing,
+                    _ => choosing
+                };
+                if (button.gameObject.activeSelf != show) button.gameObject.SetActive(show);
+            }
         }
 
         void Update()
@@ -154,7 +197,20 @@ namespace RoomOrchestra
                 foreach (var message in m_Link.Poll(Time.time)) Handle(message);
                 if (m_Link != null && m_Link.Status.StartsWith("The other headset")) Lost();
             }
+            OpenIfSetUp();
             Tick();
+            Pulse();
+        }
+
+        // Your turn: the card swells a little and settles, so it's noticed in the middle of play (owner, 2026-12-05:
+        // "it gets lost in the chaos of the game"); it never moves toward the player. Reduced motion: still.
+        void Pulse()
+        {
+            if (card == null || State == Phase.Hidden) return;
+            float left = m_PulseUntil - Time.time;
+            if (left <= 0f || CharacterFace.ReducedMotion) { if (card.localScale != cardScale) card.localScale = cardScale; return; }
+            float t = 1f - left / PulseSeconds;
+            card.localScale = cardScale * (1f + 0.08f * Mathf.Sin(t * Mathf.PI * 3f) * (1f - t));
         }
 
         // ---- The easter egg ----
@@ -192,14 +248,68 @@ namespace RoomOrchestra
             Debug.Log("[RoomOrchestra] Echo Battle: opened from the menu");
         }
 
+        /// <summary>Render queues that draw the card before the real room's occluders (Geometry-20 and -10), so real
+        /// furniture never hides it (owner, 2026-12-05: "certain furniture started to occlude the echo battle card").</summary>
+        public const int CardQueue = 1960, CardTextQueue = 1965;
+        bool m_OnTop;
+
+        void KeepInFrontOfTheRoom()
+        {
+            if (m_OnTop || card == null) return;
+            m_OnTop = true;
+            foreach (var r in card.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (r.GetComponent<TMP_Text>() != null) continue;
+                foreach (var m in r.materials) m.renderQueue = CardQueue; // its own copies: the shared ones are left alone
+            }
+            foreach (var t in card.GetComponentsInChildren<TMP_Text>(true)) t.fontMaterial.renderQueue = CardTextQueue;
+        }
+
+        /// <summary>Where the card goes when a battle opens: toward the player's instruments (owner, 2026-12-05: "where
+        /// the furniture is placed the most"), a little above the eyes, and always nearer than any real wall or furniture
+        /// that way, so the pointer reaches its buttons (a card behind a real wall could be seen but not pressed).</summary>
+        public const float CardDistance = 1.2f, CardAboveEyes = 0.15f, CardNearest = 0.7f;
+
+        void PlaceTowardTheInstruments()
+        {
+            var head = Camera.main != null ? Camera.main.transform : null;
+            if (head == null || card == null) return;
+            var dir = head.forward;
+            var active = InstrumentTarget.Active;
+            if (active.Count > 0)
+            {
+                var middle = Vector3.zero;
+                foreach (var t in active) middle += t.transform.position;
+                middle /= active.Count;
+                var d = middle - head.position;
+                d.y = 0f;
+                if (d.sqrMagnitude > 0.04f) dir = d;
+            }
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 1e-4f) dir = Vector3.forward;
+            dir.Normalize();
+            var from = head.position;
+            var at = from + dir * CardDistance + Vector3.up * CardAboveEyes;
+            var ray = at - from;
+            float nearest = ray.magnitude + 0.3f;
+            foreach (var hit in Physics.RaycastAll(from, ray.normalized, nearest, ~0, QueryTriggerInteraction.Ignore))
+                if (!hit.transform.IsChildOf(card) && hit.distance < nearest) nearest = hit.distance;
+            if (nearest < ray.magnitude + 0.25f) at = from + ray.normalized * Mathf.Max(CardNearest, nearest - 0.25f);
+            card.position = at;
+            card.rotation = Quaternion.LookRotation(dir, Vector3.up); // its face (-Z) toward the player
+            Debug.Log($"[RoomOrchestra] Echo Battle: card toward the instruments, {Vector3.Distance(from, at):F2} m away");
+        }
+
         public void Show()
         {
+            KeepInFrontOfTheRoom();
             ShowTitle(Localization.Current);
             State = Phase.Menu;
             if (card != null)
             {
                 card.localPosition = cardHome;
                 card.localScale = cardScale;
+                PlaceTowardTheInstruments();
                 foreach (var c in card.GetComponentsInChildren<Collider>(true)) c.enabled = true;
             }
             Say(UiTerm.BattleFound);
@@ -233,12 +343,27 @@ namespace RoomOrchestra
                 // do nothing (V4 feedback: "my coop partner ended up leaving the game by accidentally pressing join twice":
                 // a second press reopened the link, which said goodbye to the other headset). Only LEAVE leaves.
                 case EchoBattleButton.Kind.Host:
-                    if (State == Phase.Menu || State == Phase.Over) Open(EchoBattleLink.Role.Host);
+                    if (State == Phase.Menu || State == Phase.Over) OpenWhenReady(EchoBattleLink.Role.Host);
                     break;
                 case EchoBattleButton.Kind.Join:
-                    if (State == Phase.Menu || State == Phase.Over) Open(EchoBattleLink.Role.Guest);
+                    if (State == Phase.Menu || State == Phase.Over) OpenWhenReady(EchoBattleLink.Role.Guest);
+                    break;
+                case EchoBattleButton.Kind.Go: // the player is ready: the turn begins
+                    if (State == Phase.CountIn) StartRecording();
+                    break;
+                case EchoBattleButton.Kind.Again: // hear the other player's call again before echoing
+                    if (State == Phase.CountIn && m_Echoing && m_Heard.Count > 0)
+                    {
+                        PlayHeard(m_Heard);
+                        m_HeardShown = -1;
+                        Debug.Log("[RoomOrchestra] Echo Battle: AGAIN");
+                    }
+                    break;
+                case EchoBattleButton.Kind.Done: // the turn ends now (owner, 2026-12-05: "an end turn button")
+                    if (State == Phase.Recording) { Debug.Log("[RoomOrchestra] Echo Battle: DONE pressed"); EndRecording(); }
                     break;
                 case EchoBattleButton.Kind.Leave:
+                    m_PendingRole = null;
                     if (State == Phase.Menu || State == Phase.Over)
                     {
                         Hide(); // not in a battle: put the card away
@@ -250,6 +375,26 @@ namespace RoomOrchestra
                     SetScore("");
                     break;
             }
+        }
+
+        void OpenWhenReady(EchoBattleLink.Role role)
+        {
+            if (!SetupBusy) { m_PendingRole = null; Open(role); return; }
+            m_PendingRole = role;
+            m_PendingSince = Time.time;
+            Say(UiTerm.BattlePlaceFirst);
+            Debug.Log($"[RoomOrchestra] Echo Battle: {role} waits until the instruments are placed");
+        }
+
+        void OpenIfSetUp()
+        {
+            if (m_PendingRole == null || (State != Phase.Menu && State != Phase.Over)) return;
+            bool waitedTooLong = Time.time - m_PendingSince >= SetupWaitSeconds;
+            if (SetupBusy && !waitedTooLong) return;
+            var role = m_PendingRole.Value;
+            m_PendingRole = null;
+            Debug.Log($"[RoomOrchestra] Echo Battle: the room is set up{(waitedTooLong ? " (or waited long enough)" : "")}; {role} now");
+            Open(role);
         }
 
         void Open(EchoBattleLink.Role role)
@@ -267,6 +412,7 @@ namespace RoomOrchestra
                 Say(UiTerm.BattleGone);
                 return;
             }
+            PlaceTowardTheInstruments(); // the instruments are placed by now
             State = Phase.Pairing;
             m_PairingSince = Time.time;
             m_StillLookingSaid = false;
@@ -455,21 +601,56 @@ namespace RoomOrchestra
             }
         }
 
-        void CountIn(long countBar)
+        // A turn waits for the player (owner, 2026-12-05: "the pacing is still way too fast"): the card says it's their
+        // turn and shows GO (and, for an echo, AGAIN to hear the call again). GO opens the turn: the notes and seconds
+        // left count down; DONE or the last note ends it. Timing is scored from each player's first note.
+        void CountIn(long _)
         {
-            m_CountBar = countBar;
-            m_LastBeatShown = -1;
             State = Phase.CountIn;
-            Say(UiTerm.BattleReady);
+            m_ButtonsFor = (Phase)(-1); // GO, and AGAIN for an echo
+            Say(m_Echoing ? UiTerm.BattleReadyEcho : UiTerm.BattleReadyCall);
+            m_Headline = status != null ? status.text : "";
+            m_HeardShown = -1;
+            m_PulseUntil = Time.time + PulseSeconds; // your turn: noticed
+            Debug.Log($"[RoomOrchestra] Echo Battle: our turn to {(m_Echoing ? "echo" : "call")}; waiting for GO");
         }
 
-        // The other player's call, played on this headset's own furniture in the next bar; then our count-in and echo.
+        void StartRecording()
+        {
+            State = Phase.Recording;
+            m_Recorded.Clear();
+            m_RecordStartDsp = AudioSettings.dspTime;
+            m_RecordEndDsp = m_RecordStartDsp + (conductor?.Clock != null ? conductor.Clock.BarDuration * EchoBattleRules.PhraseBars : 11.0);
+            Say(m_Echoing ? UiTerm.BattleEcho : UiTerm.BattleYourCall);
+            if (!m_Echoing) SayIdea();
+            m_Headline = status != null ? status.text : "";
+            m_LeftShown = m_SecondsShown = -1;
+            ShowLeft();
+            Debug.Log("[RoomOrchestra] Echo Battle: GO");
+        }
+
+        // The other player's call, played on this headset's own furniture and from the card itself, starting at the next
+        // bar that is at least ListenLead away (a call arriving late in a bar once lost its first notes); then our
+        // count-in and echo. Owner, 2026-12-05: "ensure the players can successfully hear the notes of the other, it felt
+        // unreliable": the card is always in front of the player, the furniture may be across the room.
         void Listen(IReadOnlyList<PhraseNote> phrase)
         {
             State = Phase.Listening;
+            m_Heard = new List<PhraseNote>(phrase);
+            m_HeardShown = -1;
             Say(phrase.Count > 0 ? UiTerm.BattleListen : UiTerm.BattleNothing, phrase.Count);
+            m_Headline = status != null ? status.text : "";
+            PlayHeard(phrase);
+        }
+
+        // Plays a call here from the next bar at least ListenLead away: on the furniture, and from the card.
+        void PlayHeard(IReadOnlyList<PhraseNote> phrase)
+        {
+            if (conductor == null || conductor.Clock == null) { m_ListenBar = Bar + 1; m_ListenEnd = m_ListenBar + 1; return; }
+            double now = AudioSettings.dspTime;
             m_ListenBar = Bar + 1;
-            if (conductor == null || conductor.Clock == null) return;
+            if (conductor.Clock.TimeOf(m_ListenBar, 0) - now < ListenLead) m_ListenBar++;
+            m_ListenEnd = m_ListenBar + EchoBattleRules.LastStep(phrase) / MusicClock.StepsPerBar + 1; // the bars it takes, then the count-in
             int played = 0;
             foreach (var note in phrase)
             {
@@ -483,11 +664,37 @@ namespace RoomOrchestra
                     sound = InstrumentPacks.Instance != null && InstrumentPacks.Instance.Current != null ? InstrumentPacks.Instance.Current.For(note.Instrument) : null;
                 }
                 if (target == null) continue;
-                target.PlayHeardAt(note.Note, conductor.Clock.TimeOf(m_ListenBar, note.Step), 1f, sound);
+                double at = conductor.Clock.TimeOf(m_ListenBar, note.Step);
+                target.PlayHeardAt(note.Note, at, HeardOnFurniture, sound);
+                PlayOnCard(target.ClipFor(note.Note, sound), at);
                 played++;
             }
-            Debug.Log($"[RoomOrchestra] Echo Battle: their call plays here next bar ({played} of {phrase.Count} notes)");
+            Debug.Log($"[RoomOrchestra] Echo Battle: their call plays here from bar {m_ListenBar} ({played} of {phrase.Count} notes, starts in {conductor.Clock.TimeOf(m_ListenBar, 0) - now:F2} s)");
         }
+
+        // The call's notes from the card: not placed in the room (2D), so they're heard wherever the furniture is.
+        void PlayOnCard(AudioClip clip, double at)
+        {
+            if (clip == null || card == null) return;
+            if (m_CardVoices == null)
+            {
+                m_CardVoices = new AudioSource[EchoBattleRules.MaxNotes];
+                for (int i = 0; i < m_CardVoices.Length; i++)
+                {
+                    var v = card.gameObject.AddComponent<AudioSource>();
+                    v.playOnAwake = false;
+                    v.spatialBlend = 0f;
+                    v.volume = HeardOnCard;
+                    m_CardVoices[i] = v;
+                }
+            }
+            var voice = m_CardVoices[m_NextCardVoice++ % m_CardVoices.Length];
+            voice.clip = clip;
+            if (at <= AudioSettings.dspTime + 0.005) voice.Play(); else voice.PlayScheduled(at);
+        }
+
+        /// <summary>The voices the other player's call plays through on the card (tests).</summary>
+        public IReadOnlyList<AudioSource> CardVoices => m_CardVoices ?? new AudioSource[0];
 
         void NextTurnSoon()
         {
@@ -516,7 +723,8 @@ namespace RoomOrchestra
                     MatchTheHost();
                     break;
                 case Phase.Listening:
-                    if (bar >= m_ListenBar + 1)
+                    ShowHeard();
+                    if (bar >= m_ListenEnd)
                     {
                         m_Match.StartEcho();
                         m_Echoing = true;
@@ -524,24 +732,11 @@ namespace RoomOrchestra
                     }
                     break;
                 case Phase.CountIn:
-                    if (bar < m_CountBar) break;
-                    if (bar >= m_CountBar + 1)
-                    {
-                        State = Phase.Recording;
-                        m_Recorded.Clear();
-                        Say(m_Echoing ? UiTerm.BattleEcho : UiTerm.BattleYourCall);
-                        if (!m_Echoing) SayIdea();
-                        break;
-                    }
-                    int beat = TutorialPlan.CountdownBeat(conductor.Clock.BarPhase(AudioSettings.dspTime));
-                    if (beat != m_LastBeatShown && beat > 0)
-                    {
-                        m_LastBeatShown = beat;
-                        if (status != null) status.text = (4 - beat).ToString(); // 3, 2, 1 on beats 2-4; GO on the next downbeat
-                    }
+                    if (m_Echoing && bar < m_ListenEnd) ShowHeard(); // AGAIN: the names as they play
                     break;
                 case Phase.Recording:
-                    if (bar >= m_CountBar + 2) EndRecording();
+                    if (AudioSettings.dspTime >= m_RecordEndDsp || NotesLeft <= 0) EndRecording();
+                    else ShowLeft();
                     break;
                 case Phase.Between:
                     if (m_NextTurnAt >= 0f && Time.time >= m_NextTurnAt) BeginTurn();
@@ -551,6 +746,12 @@ namespace RoomOrchestra
 
         void EndRecording()
         {
+            if (m_Recorded.Count > 0)
+            {
+                int first = int.MaxValue;
+                foreach (var n in m_Recorded) first = Mathf.Min(first, n.Step);
+                for (int i = 0; i < m_Recorded.Count; i++) m_Recorded[i] = new PhraseNote(m_Recorded[i].Instrument, m_Recorded[i].Note, m_Recorded[i].Step - first);
+            }
             if (m_Echoing)
             {
                 int round = m_Match.Round; // the round this echo belongs to (scoring moves the match on)
@@ -575,8 +776,9 @@ namespace RoomOrchestra
         void OnHit(MusicalHitEvent hit)
         {
             if (State != Phase.Recording || m_Recorded.Count >= EchoBattleRules.MaxNotes || conductor?.Clock == null) return;
-            conductor.Clock.Nearest(hit.CreatedAtDspTime, out _, out int step);
+            int step = Mathf.Clamp(Mathf.RoundToInt((float)((hit.CreatedAtDspTime - m_RecordStartDsp) / conductor.Clock.StepDuration)), 0, EchoBattleRules.PhraseSteps - 1); // from GO
             m_Recorded.Add(new PhraseNote(hit.Target, hit.Note.Index, step));
+            ShowLeft();
         }
 
         // During a battle every note is a one-shot: it sounded; it comes straight back out of the song (by its own id,
@@ -585,6 +787,36 @@ namespace RoomOrchestra
         {
             if (!InBattle || conductor == null) return;
             conductor.RemoveEcho(echo.StableId);
+        }
+
+        /// <summary>Notes still to play this turn: up to 4 for a call; as many as the call had for an echo.</summary>
+        int NotesLeft => (m_Echoing && m_Match != null && m_Match.LastCall.Count > 0 ? m_Match.LastCall.Count : EchoBattleRules.MaxNotes) - m_Recorded.Count;
+
+        // Under GO: the notes and seconds left (owner, 2026-12-05: "an indicator letting you know how many throws you
+        // have remaining").
+        void ShowLeft()
+        {
+            if (status == null || conductor?.Clock == null || State != Phase.Recording) return;
+            double end = m_RecordEndDsp;
+            int seconds = Mathf.Max(0, Mathf.CeilToInt((float)(end - AudioSettings.dspTime)));
+            int left = Mathf.Max(0, NotesLeft);
+            if (left == m_LeftShown && seconds == m_SecondsShown) return;
+            m_LeftShown = left; m_SecondsShown = seconds;
+            status.text = m_Headline + "\n" + string.Format(UiText.Get(UiTerm.BattleLeft, Localization.Current), left, seconds);
+        }
+
+        // While their call plays: the names of the notes heard so far, so it can be seen as well as heard.
+        void ShowHeard()
+        {
+            if (status == null || conductor?.Clock == null || m_Heard.Count == 0) return;
+            double now = AudioSettings.dspTime;
+            int heard = 0;
+            var names = new List<string>();
+            foreach (var note in m_Heard)
+                if (conductor.Clock.TimeOf(m_ListenBar, note.Step) <= now) { heard++; names.Add(NoteMapping.NoteName(note.Note)); }
+            if (heard == m_HeardShown) return;
+            m_HeardShown = heard;
+            status.text = heard == 0 ? m_Headline : m_Headline + "\n" + string.Join("  ·  ", names);
         }
 
         // ---- The card's words ----

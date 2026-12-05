@@ -17,12 +17,17 @@ namespace RoomOrchestra.Tests
             var call = new List<PhraseNote> { N(InstrumentType.Mbira, 2, 0), N(InstrumentType.Erhu, 4, 4), N(InstrumentType.Udu, 1, 8) };
             Assert.AreEqual(6, EchoBattleRules.Score(call, call), "a perfect echo");
             Assert.AreEqual(EchoBattleRules.MaxScore(3), EchoBattleRules.Score(call, call));
-            var near = new List<PhraseNote> { N(InstrumentType.Mbira, 2, 1), N(InstrumentType.Erhu, 4, 3), N(InstrumentType.Udu, 1, 8) };
-            Assert.AreEqual(1 + 1 + 2, EchoBattleRules.Score(call, near), "one 16th off still counts, half");
+            var near = new List<PhraseNote> { N(InstrumentType.Mbira, 2, 0), N(InstrumentType.Erhu, 4, 3), N(InstrumentType.Udu, 1, 9) };
+            Assert.AreEqual(2 + 1 + 1, EchoBattleRules.Score(call, near), "one 16th off still counts, half");
+            // timing counts from each player's first note (2026-12-05: three-bar turns; starting later is no mistake)
+            var later = new List<PhraseNote> { N(InstrumentType.Mbira, 2, 20), N(InstrumentType.Erhu, 4, 24), N(InstrumentType.Udu, 1, 28) };
+            Assert.AreEqual(6, EchoBattleRules.Score(call, later), "the same phrase, started a bar later");
             var wrong = new List<PhraseNote> { N(InstrumentType.Mbira, 3, 0), N(InstrumentType.Udu, 4, 4), N(InstrumentType.Udu, 1, 11) };
             Assert.AreEqual(0, EchoBattleRules.Score(call, wrong), "wrong note, wrong instrument, too late");
             Assert.AreEqual(2, EchoBattleRules.Score(new List<PhraseNote> { N(InstrumentType.Mbira, 2, 15) }, new List<PhraseNote> { N(InstrumentType.Mbira, 2, 15), N(InstrumentType.Mbira, 2, 0) }), "each call note counts once");
             Assert.AreEqual(1, EchoBattleRules.StepsApart(15, 0), "around the bar");
+            Assert.IsTrue(EchoBattleRules.TryDecode("M1@47", out var late) && late[0].Step == 47, "a note in a turn's third bar travels");
+            Assert.AreEqual(47, EchoBattleRules.LastStep(late));
         }
 
         [Test]
@@ -34,7 +39,7 @@ namespace RoomOrchestra.Tests
             Assert.IsTrue(EchoBattleRules.TryDecode(text, out var back));
             CollectionAssert.AreEqual(phrase, back);
             Assert.IsTrue(EchoBattleRules.TryDecode("", out var none) && none.Count == 0, "a silent call is allowed");
-            foreach (var bad in new[] { "X2@0", "M9@0", "M1@16", "M1", "M1@0,M1@1,M1@2,M1@3,M1@4", "M@1" })
+            foreach (var bad in new[] { "X2@0", "M9@0", "M1@64", "M1", "M1@0,M1@1,M1@2,M1@3,M1@4", "M@1" })
                 Assert.IsFalse(EchoBattleRules.TryDecode(bad, out _), bad);
         }
 

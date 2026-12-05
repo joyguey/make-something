@@ -189,7 +189,21 @@ namespace RoomOrchestra
         TuneFrereJacques,
         TuneOldMacDonald,
         /// <summary>No room scan came (PICO review of v5.0.1: "Room Scanning stuck on 0%"). Appended.</summary>
-        ScanNotShared
+        ScanNotShared,
+        /// <summary>Echo Battle (owner and a second player, 2026-12-05): DONE ends a turn early, and the card counts the notes
+        /// and seconds left. {0} notes left, {1} seconds. Appended.</summary>
+        BattleDone,
+        BattleLeft,
+        /// <summary>Echo Battle: HOST or JOIN pressed before the instruments are placed (2026-12-05). Appended.</summary>
+        BattlePlaceFirst,
+        /// <summary>Echo Battle: turns wait for GO (owner, 2026-12-05: "the pacing is still way too fast"); AGAIN replays
+        /// the other player's call. Appended.</summary>
+        BattleGo,
+        BattleAgain,
+        BattleReadyCall,
+        BattleReadyEcho,
+        /// <summary>The BETA tag beside Play together (owner, 2026-12-05: untested on two headsets). Appended.</summary>
+        Beta
     }
 
     /// <summary>
@@ -307,12 +321,12 @@ namespace RoomOrchestra
             { UiTerm.BattleLocked, ("Instruments are locked in until the battle ends.", "对决结束前，乐器不能更换。") },
             { UiTerm.BattleLooking, ("Joining. Looking for the host on this Wi-Fi...", "加入中。正在这个Wi-Fi上寻找主持……") },
             { UiTerm.BattleReady, ("Get ready...", "准备……") },
-            { UiTerm.BattleYourCall, ("GO! Drop your beat: up to 4 notes", "开始！出你的招：最多4个音") },
+            { UiTerm.BattleYourCall, ("GO! Drop your beat: up to 4 notes, then DONE", "开始！出你的招：最多4个音，然后点\"完成\"") },
             { UiTerm.BattleTheyEcho, ("They're trying to echo you...", "对方正在模仿你……") },
             { UiTerm.BattleTheyCall, ("Their turn. You will hear their notes next.", "轮到对方出招。接下来你会听到对方的音。") },
             { UiTerm.BattleListen, ("Listen: their {0} notes are playing", "听好：对方的{0}个音正在播放") },
             { UiTerm.BattleNothing, ("They played nothing. Your turn is next.", "对方没有出招。接下来轮到你。") },
-            { UiTerm.BattleEcho, ("GO! Echo it back", "开始！照着来一遍") },
+            { UiTerm.BattleEcho, ("GO! Echo it back, then DONE", "开始！照着来一遍，然后点\"完成\"") },
             { UiTerm.BattleGotPoints, ("+{0} points", "+{0} 分") },
             { UiTerm.BattleRound, ("ROUND {0}/3", "第 {0}/3 轮") },
             { UiTerm.BattleScore, ("YOU {0}  vs  {1} THEM", "你 {0}  比  {1} 对方") },
@@ -343,6 +357,14 @@ namespace RoomOrchestra
             // A button that ends or wipes something asks first (George, 2026-11-03): its label reads this until tapped again.
             { UiTerm.ConfirmAgain, ("Sure?", "确定？") },
             { UiTerm.Quit, ("Quit", "退出") },
+            { UiTerm.BattleDone, ("DONE", "完成") },
+            { UiTerm.BattleLeft, ("Notes left: {0}   ·   {1} s", "还剩{0}个音   ·   {1}秒") },
+            { UiTerm.BattleGo, ("GO", "开始") },
+            { UiTerm.Beta, ("BETA", "测试版") },
+            { UiTerm.BattleAgain, ("AGAIN", "再听") },
+            { UiTerm.BattleReadyCall, ("Your turn to call. Press GO when you're ready.", "轮到你出招。准备好了就点\"开始\"。") },
+            { UiTerm.BattleReadyEcho, ("Your turn to echo. Press GO when you're ready, or AGAIN to hear it again.", "轮到你模仿。准备好了就点\"开始\"，想再听一遍就点\"再听\"。") },
+            { UiTerm.BattlePlaceFirst, ("First, place your instruments (Flutter will ask where). The battle starts right after.", "先把乐器放好（飘飘会问你放在哪里），放好后对决马上开始。") },
         };
 
         /// <summary>Terms shown only in Chinese (blank in English).</summary>

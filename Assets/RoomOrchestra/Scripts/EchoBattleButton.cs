@@ -2,10 +2,10 @@ using UnityEngine;
 
 namespace RoomOrchestra
 {
-    /// <summary>A button on the Echo Battle card: Host, Join or Leave (its tap collider is on its visible slab).</summary>
+    /// <summary>A button on the Echo Battle card: Host, Join, Leave; on a turn Go (start), Again (hear the call again) and Done (end early) (its tap collider is on its visible slab).</summary>
     public class EchoBattleButton : MonoBehaviour
     {
-        public enum Kind { Host, Join, Leave }
+        public enum Kind { Host, Join, Leave, Done, Go, Again }
 
         [SerializeField] Kind kind;
 
