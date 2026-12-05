@@ -327,6 +327,14 @@ namespace RoomOrchestra
         /// <paramref name="clips"/>: another instrument's notes when this room doesn't have that instrument (null: this
         /// instrument's own).
         /// </summary>
+        /// <summary>The clip <see cref="PlayHeardAt"/> would play for this note (from <paramref name="clips"/> if given).</summary>
+        public AudioClip ClipFor(int index, AudioClip[] clips = null)
+        {
+            var from = clips != null && clips.Length > 0 ? clips : notes;
+            if (from == null || from.Length == 0 || index < 0) return null;
+            return from[Mathf.Min(index, from.Length - 1)];
+        }
+
         public void PlayHeardAt(int index, double dspTime, float strength, AudioClip[] clips = null)
         {
             var from = clips != null && clips.Length > 0 ? clips : notes;

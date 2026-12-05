@@ -97,12 +97,14 @@ namespace RoomOrchestra.Tests
             m_Other = new EchoBattleLink(EchoBattleLink.Role.Guest, 47802, 47801, IPAddress.Loopback);
             m_Other.Open();
             var got = new List<EchoBattleLink.Message>();
+            bool autoGo = true;
             IEnumerator Pump(float seconds, System.Func<bool> until = null)
             {
                 float end = Time.realtimeSinceStartup + seconds;
                 while (Time.realtimeSinceStartup < end && (until == null || !until()))
                 {
                     got.AddRange(m_Other.Poll(Time.realtimeSinceStartup));
+                    if (autoGo && battle.State == EchoBattleDirector.Phase.CountIn) battle.Press(EchoBattleButton.Kind.Go); // turns wait for GO
                     yield return null;
                 }
             }
@@ -125,13 +127,20 @@ namespace RoomOrchestra.Tests
             Assert.AreEqual(EchoBattleDirector.Phase.Setup, battle.State, "waiting while they put them on their furniture");
             Assert.IsNull(battle.Match, "no play before their room matches");
             Assert.IsFalse(got.Any(m => m.Type == "START"));
+            autoGo = false; // the first turn is checked by hand below
             m_Other.Send("READY");
             yield return Pump(5f, () => got.Any(m => m.Type == "START"));
             Assert.IsTrue(got.Any(m => m.Type == "START"), "their room matches: told to start");
             Assert.IsNotNull(battle.Match);
             Assert.IsTrue(battle.Match.ICall, "the host calls first");
 
-            // Our call: wait for GO, then play two notes on the chair.
+            // Our call: the turn waits for GO (owner, 2026-12-05: "the pacing is still way too fast"), then two notes on the chair.
+            yield return Pump(8f, () => battle.State == EchoBattleDirector.Phase.CountIn);
+            yield return Pump(2f);
+            Assert.AreEqual(EchoBattleDirector.Phase.CountIn, battle.State, "our turn waits for the player");
+            var go = battle.Card.GetComponentsInChildren<EchoBattleButton>().First(b => b.ButtonKind == EchoBattleButton.Kind.Go);
+            Assert.IsTrue(InstrumentInputRouter.Activate(go.GetComponentInChildren<Collider>().gameObject));
+            autoGo = true;
             yield return Pump(8f, () => battle.State == EchoBattleDirector.Phase.Recording);
             Assert.AreEqual(EchoBattleDirector.Phase.Recording, battle.State);
             var tiles = Object.FindObjectsByType<PitchTile>(FindObjectsSortMode.None).Where(t => t.Target.Instrument == Instruments.Chair).OrderBy(t => t.Petal).ToArray();
@@ -140,7 +149,13 @@ namespace RoomOrchestra.Tests
             OrbSelector.Instance.PlaceOnTile(tiles[4]);
             yield return null;
             Assert.AreEqual(1, EchoConductor.Instance.Echoes.Count, "battle notes are one-shots: only the player's own song is kept");
-            yield return Pump(5f, () => got.Any(m => m.Type == "CALL"));
+            StringAssert.Contains("Notes left: 2", battle.StatusText, "the card counts the notes left (owner, 2026-12-05)");
+            var done = battle.Card.GetComponentsInChildren<EchoBattleButton>().First(b => b.ButtonKind == EchoBattleButton.Kind.Done);
+            Assert.IsTrue(done.gameObject.activeInHierarchy, "DONE shows during a turn");
+            Assert.IsTrue(InstrumentInputRouter.Activate(done.GetComponentInChildren<Collider>().gameObject));
+            yield return Pump(1f, () => got.Any(m => m.Type == "CALL"));
+            Assert.IsTrue(got.Any(m => m.Type == "CALL"), "DONE sends the call straight away");
+            Assert.IsFalse(done.gameObject.activeInHierarchy, "and goes away");
             var call = got.First(m => m.Type == "CALL").Payload.Split('|');
             Assert.AreEqual("1", call[0], "round 1");
             Assert.IsTrue(EchoBattleRules.TryDecode(call[1], out var phrase));
@@ -156,9 +171,12 @@ namespace RoomOrchestra.Tests
             // Their call: we hear it, then echo it.
             yield return Pump(4f, () => battle.State == EchoBattleDirector.Phase.WaitingForThem);
             m_Other.Send("CALL", "1|U2@0");
+            yield return Pump(1f, () => battle.CardVoices.Any(v => v.isPlaying) || battle.State != EchoBattleDirector.Phase.Listening);
+            yield return Pump(4f, () => battle.CardVoices.Any(v => v.isPlaying));
+            Assert.IsTrue(battle.CardVoices.Any(v => v.isPlaying), "their call also plays from the card, wherever the furniture is");
             yield return Pump(12f, () => battle.State == EchoBattleDirector.Phase.Recording);
             Assert.AreEqual(EchoBattleDirector.Phase.Recording, battle.State, "listened, counted in, now echoing");
-            yield return Pump(8f, () => got.Any(m => m.Type == "SCORE"));
+            yield return Pump(14f, () => got.Any(m => m.Type == "SCORE"));
             Assert.AreEqual("1|0", got.First(m => m.Type == "SCORE").Payload, "no echo played: no points, and the score is sent");
             Assert.AreEqual(2, battle.Match.Round, "round 2");
 
@@ -236,16 +254,21 @@ namespace RoomOrchestra.Tests
             m_Other = new EchoBattleLink(EchoBattleLink.Role.Host, 47812, 47811, IPAddress.Loopback);
             m_Other.Open();
             var got = new List<EchoBattleLink.Message>();
+            bool autoGo = true;
             IEnumerator Pump(float seconds, System.Func<bool> until = null)
             {
                 float end = Time.realtimeSinceStartup + seconds;
                 while (Time.realtimeSinceStartup < end && (until == null || !until()))
                 {
                     got.AddRange(m_Other.Poll(Time.realtimeSinceStartup));
+                    if (autoGo && battle.State == EchoBattleDirector.Phase.CountIn) battle.Press(EchoBattleButton.Kind.Go); // turns wait for GO
                     yield return null;
                 }
             }
             yield return Secret();
+            // drawn before the real room's occluders, so real furniture never hides the card (owner, 2026-12-05)
+            Assert.IsTrue(battle.Card.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials).All(m => m.renderQueue < 1980), "the card is never hidden by the room");
+            Assert.IsFalse(EchoBattleDirector.SetupBusy, "no room to set up in the editor: JOIN opens straight away");
             Assert.IsTrue(InstrumentInputRouter.Activate(battle.Card.GetComponentsInChildren<EchoBattleButton>().First(b => b.ButtonKind == EchoBattleButton.Kind.Join).GetComponentInChildren<Collider>().gameObject));
             yield return Pump(5f, () => got.Any(m => m.Type == "JOIN"));
             Assert.IsTrue(got.Any(m => m.Type == "JOIN"), "we asked to join");
@@ -290,12 +313,12 @@ namespace RoomOrchestra.Tests
 
             // our echo is scored, and the host calls again, this time on an instrument this room doesn't have (the two
             // players chose different ones): it is still heard, in the ocarina's sound, on this room's furniture
-            yield return Pump(14f, () => got.Any(m => m.Type == "SCORE"));
+            yield return Pump(20f, () => got.Any(m => m.Type == "SCORE"));
             Assert.IsTrue(got.Any(m => m.Type == "SCORE"), "our echo was scored and sent");
-            yield return Pump(14f, () => got.Any(m => m.Type == "CALL")); // we call second in round 1 (nothing played: an empty call)
+            yield return Pump(20f, () => got.Any(m => m.Type == "CALL")); // we call second in round 1 (nothing played: an empty call)
             Assert.IsTrue(got.Any(m => m.Type == "CALL"), "our call went out");
             m_Other.Send("SCORE", "1|0"); // their echo of it
-            yield return Pump(14f, () => battle.State == EchoBattleDirector.Phase.WaitingForThem && battle.Match.Round == 2);
+            yield return Pump(20f, () => battle.State == EchoBattleDirector.Phase.WaitingForThem && battle.Match.Round == 2);
             Assert.AreEqual(2, battle.Match.Round, "round 2: the host calls again");
             Assert.IsNull(InstrumentTarget.Find(InstrumentType.Ocarina), "no ocarina in this room");
             m_Other.Send("CALL", "2|O1@0,O3@8");

@@ -71,6 +71,9 @@ namespace RoomOrchestra
         {
             // story mode has its own music (owner, headset 2026-11-25: "I'm still hearing the theme song in the back")
             if (StoryDirector.Instance != null && StoryDirector.Instance.Running) return false;
+            // nor during Play together: the other player's call must be heard (owner, 2026-12-05: "it gets confusing as
+            // I'm trying to hear the other player's call sound")
+            if (EchoBattleDirector.Instance != null && EchoBattleDirector.Instance.Shown) return false;
             var title = TitleScreen.Instance;
             if (title != null && title.Showing) return true;
             var intro = IntroSequence.Instance;

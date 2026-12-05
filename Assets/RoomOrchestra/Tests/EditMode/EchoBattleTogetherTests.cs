@@ -35,7 +35,17 @@ namespace RoomOrchestra.Tests
 
             var director = Object.FindFirstObjectByType<EchoBattleDirector>();
             var buttons = director.Card.GetComponentsInChildren<EchoBattleButton>(true);
-            CollectionAssert.AreEquivalent(new[] { EchoBattleButton.Kind.Host, EchoBattleButton.Kind.Join, EchoBattleButton.Kind.Leave }, buttons.Select(b => b.ButtonKind));
+            CollectionAssert.AreEquivalent(new[] { EchoBattleButton.Kind.Host, EchoBattleButton.Kind.Join, EchoBattleButton.Kind.Leave, EchoBattleButton.Kind.Done, EchoBattleButton.Kind.Go, EchoBattleButton.Kind.Again }, buttons.Select(b => b.ButtonKind));
+            // DONE (owner, 2026-12-05) takes JOIN's place during a turn, when JOIN is hidden; it waits hidden until then
+            var doneButton = buttons.First(b => b.ButtonKind == EchoBattleButton.Kind.Done);
+            Assert.IsFalse(doneButton.gameObject.activeSelf, "DONE only shows during a turn");
+            Assert.AreEqual(buttons.First(b => b.ButtonKind == EchoBattleButton.Kind.Join).transform.localPosition.x, doneButton.transform.localPosition.x, 1e-4f);
+            var go = buttons.First(b => b.ButtonKind == EchoBattleButton.Kind.Go);
+            var again = buttons.First(b => b.ButtonKind == EchoBattleButton.Kind.Again);
+            Assert.IsFalse(go.gameObject.activeSelf || again.gameObject.activeSelf, "GO and AGAIN only show on a turn");
+            Assert.AreEqual(doneButton.transform.localPosition.x, go.transform.localPosition.x, 1e-4f, "GO, then DONE, in one place");
+            Assert.AreEqual(buttons.First(b => b.ButtonKind == EchoBattleButton.Kind.Host).transform.localPosition.x, again.transform.localPosition.x, 1e-4f);
+            buttons = buttons.Where(b => b.ButtonKind == EchoBattleButton.Kind.Host || b.ButtonKind == EchoBattleButton.Kind.Join || b.ButtonKind == EchoBattleButton.Kind.Leave).ToArray();
             // the stickers on the poster, none overlapping (in the card's own space)
             var panel = director.Card.Find("BattlePanel");
             float half = panel.localScale.x / 2f;

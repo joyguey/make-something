@@ -8,7 +8,7 @@ Play together is labelled **BETA**: it has been tested on one headset against a 
 
 **Your pace.** Each turn waits for you: press **GO** when you're ready. You then have about 11 seconds (4 bars), with a live "Notes left · seconds" counter; **DONE** ends your turn early, and it ends by itself after your last note. Echo timing is measured from your first note, so starting late is never a mistake.
 
-**The card** appears toward your placed instruments, a little above eye height, half as big again, always nearer than any real wall or furniture (so its buttons can be pressed), and is never hidden by real furniture. It swells briefly when it's your turn (still with Reduced motion).
+**The card** appears toward your placed instruments, a little above eye height, half as big again, always nearer than any real wall or furniture (so its buttons can be pressed), and is never hidden by real furniture. It swells briefly when it's your turn (Reduced motion keeps it still).
 
 Battles between v6.3 and earlier versions don't pair: both headsets need v6.3.
 

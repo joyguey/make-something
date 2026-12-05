@@ -502,7 +502,11 @@ namespace RoomOrchestra.EditorTools
         // until the secret (Flutter, Bop, Boom, twice) brings it out. A deep plum card on a cream rim, white words.
         // Up and a little left, above the leaf and Flutter's bubble, in view (owner, emulator: 45 degrees to the left it
         // opened out of sight); above the sight lines to the table and its tiles.
-        static readonly Vector3 BattleCardAt = new Vector3(-0.62f, 1.3f, 1.3f); // its wall clear of the table's drum tiles too
+        // Owner and a second player, 2026-12-05: "ensure the multiplayer panel is front and center and much more attention
+        // grabbing, right now it gets lost in the chaos of the game": straight ahead, above the leaf, half as big again.
+        // It only comes out of the cloud for a battle, and stays put (never moving toward the player).
+        static readonly Vector3 BattleCardAt = new Vector3(0f, 1.6f, 1.45f);
+        const float BattleCardScale = 1.5f;
         static readonly Vector3 BattleCardSize = new Vector3(0.5f, 0.36f, 0.03f);
 
         static void CreateEchoBattle(GameObject root, EchoConductor conductor)
@@ -595,11 +599,13 @@ namespace RoomOrchestra.EditorTools
             score.text = string.Format(UiText.Get(UiTerm.BattleScore, UiLanguage.English), 0, 0);
 
             // Sticker buttons: bold colour, white edge, each a little askew.
-            var kinds = new[] { (EchoBattleButton.Kind.Host, UiTerm.BattleHost, pink, -3f), (EchoBattleButton.Kind.Join, UiTerm.BattleJoin, blue, 2f), (EchoBattleButton.Kind.Leave, UiTerm.BattleLeave, orange, -1.5f) };
+            // GO, AGAIN and DONE (a turn's start, a replay, its end; owner 2026-12-05) show only on a turn, in JOIN's and HOST's places (hidden then)
+            var green = Glow(Paint("BattleGreen", new Color(0.2f, 0.85f, 0.35f)), new Color(0.2f, 0.85f, 0.35f) * 0.3f);
+            var kinds = new[] { (EchoBattleButton.Kind.Host, UiTerm.BattleHost, pink, -3f, 0), (EchoBattleButton.Kind.Join, UiTerm.BattleJoin, blue, 2f, 1), (EchoBattleButton.Kind.Leave, UiTerm.BattleLeave, orange, -1.5f, 2), (EchoBattleButton.Kind.Done, UiTerm.BattleDone, green, 1f, 1), (EchoBattleButton.Kind.Go, UiTerm.BattleGo, green, -1f, 1), (EchoBattleButton.Kind.Again, UiTerm.BattleAgain, blue, 2f, 0) };
             for (int i = 0; i < kinds.Length; i++)
             {
-                var (kind, term, colour, tilt) = kinds[i];
-                var button = Holder($"Battle{kind}", card, new Vector3(-0.155f + 0.155f * i, -0.13f, front - 0.004f));
+                var (kind, term, colour, tilt, slot) = kinds[i];
+                var button = Holder($"Battle{kind}", card, new Vector3(-0.155f + 0.155f * slot, -0.13f, front - 0.004f));
                 button.localRotation = Quaternion.Euler(0f, 0f, tilt);
                 Box($"Battle{kind}Edge", button, new Vector3(0f, 0f, 0.004f), new Vector3(0.142f, 0.072f, 0.03f), white, keepCollider: false);
                 var slab = Box($"Battle{kind}Slab", button, Vector3.zero, new Vector3(0.13f, 0.06f, 0.03f), colour, keepCollider: false);
@@ -611,6 +617,7 @@ namespace RoomOrchestra.EditorTools
                 button.gameObject.AddComponent<EchoBattleButton>().Configure(kind);
             }
             RoundedShapes.RoundBlocks(card, 0.012f);
+            card.localScale = Vector3.one * BattleCardScale;
             var director = root.AddComponent<EchoBattleDirector>();
             director.Configure(card, park, status, score, conductor);
             director.ConfigureTitles(titles);
@@ -618,8 +625,9 @@ namespace RoomOrchestra.EditorTools
             if (park != null)
             {
                 card.position = park.position;
-                card.localScale = Vector3.one * EchoBattleDirector.ParkedScale;
+                card.localScale = Vector3.one * BattleCardScale * EchoBattleDirector.ParkedScale;
             }
+            foreach (var turnButton in new[] { "BattleDone", "BattleGo", "BattleAgain" }) card.Find(turnButton)?.gameObject.SetActive(false); // until a turn
             foreach (var c in card.GetComponentsInChildren<Collider>(true)) c.enabled = false;
             EditorUtility.SetDirty(director);
         }
@@ -1045,6 +1053,9 @@ namespace RoomOrchestra.EditorTools
                 startGreen, Color.white, new Color(0.361f, 0.722f, 0.380f), "TitleStart"); // #5CB861, as Start's print was
             CreateTitleChoice(hanging, On(new Vector3(0.28f, -0.175f, -0.02f)), TitleChoice.Together, UiTerm.TitleTogether, "Together",
                 togetherBlue, Color.white, new Color(0.36f, 0.66f, 0.86f), "TitleTogether");
+            // Play together is a beta (owner, 2026-12-05: not yet tried on two headsets): a small yellow tag above its corner
+            var betaTag = BetaTag(hanging.Find("TogetherButton"), new Vector3(0.1f, 0.068f, -0.025f), 0.018f);
+            betaTag.localRotation = Quaternion.Euler(0f, 0f, -8f);
 
             // Quit (George, 2026-11-03: "a main menu with the app's name and a Quit button"): now a small quiet plate in
             // the bottom-left corner, under the choices. It asks "Sure?" before it closes the app.
@@ -2032,7 +2043,17 @@ namespace RoomOrchestra.EditorTools
             var go = SmallButton("TogetherButton", position, root, slab, "TogetherSlab");
             UiIcon("Together", go.transform, mark);
             Localize(Label("TogetherLabel", UiText.Get(UiTerm.Together, UiLanguage.English), go.transform, SmallLabelOffset, SmallLabelHeight * 2f), UiTerm.Together);
+            BetaTag(go.transform, SmallLabelOffset + new Vector3(0f, 0f, -0.032f), 0.016f); // under its name (owner, 2026-12-05)
             go.AddComponent<TogetherButton>();
+        }
+
+        /// <summary>A small yellow BETA word (Play together, owner 2026-12-05).</summary>
+        static Transform BetaTag(Transform parent, Vector3 at, float height)
+        {
+            var tag = Label("BetaTag", UiText.Get(UiTerm.Beta, UiLanguage.English), parent, at, height);
+            tag.GetComponentInChildren<TMP_Text>().color = new Color(1f, 0.84f, 0.12f);
+            Localize(tag, UiTerm.Beta);
+            return tag;
         }
 
         // Menu: Story (owner, 2026-11-26: "place an option there to play the story mode"): the portal ring with the

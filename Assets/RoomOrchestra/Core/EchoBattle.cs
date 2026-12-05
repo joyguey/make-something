@@ -15,7 +15,7 @@ namespace RoomOrchestra
         {
             Instrument = instrument;
             Note = note;
-            Step = ((step % MusicClock.StepsPerBar) + MusicClock.StepsPerBar) % MusicClock.StepsPerBar;
+            Step = ((step % EchoBattleRules.PhraseSteps) + EchoBattleRules.PhraseSteps) % EchoBattleRules.PhraseSteps; // within a turn's bars
         }
 
         public bool Equals(PhraseNote other) => Instrument == other.Instrument && Note == other.Note && Step == other.Step;
@@ -34,6 +34,12 @@ namespace RoomOrchestra
     public static class EchoBattleRules
     {
         public const int MaxNotes = 4, Rounds = 3;
+        /// <summary>How long a turn is, in bars (owner and a second player on two headsets, 2026-12-05: one bar, about 3 s,
+        /// was "insanely short... running out of time before being able to click a note"). DONE, or the last note,
+        /// ends a turn sooner.</summary>
+        public const int PhraseBars = 4; // about 11 s at 88 BPM, after the player presses GO
+        /// <summary>Steps in a phrase, counted from the start of the turn.</summary>
+        public static int PhraseSteps => MusicClock.StepsPerBar * PhraseBars;
 
         /// <summary>
         /// Tune ideas for the caller (PICO review of v5.0.1: "Can you add more example songs?"): the openings of
@@ -74,13 +80,17 @@ namespace RoomOrchestra
             if (call == null || echo == null) return 0;
             bool SameSound(PhraseNote a, PhraseNote b) =>
                 a.Note == b.Note && (a.Instrument == b.Instrument || (inThisRoom != null && !inThisRoom(a.Instrument)));
+            // timing is counted from each player's first note, so starting a little later is never a mistake
+            // (2026-12-05: turns are longer, and notes come from throws as well as taps)
+            int callStart = FirstStep(call), echoStart = FirstStep(echo);
+            int Apart(PhraseNote c, PhraseNote e) => Math.Abs((c.Step - callStart) - (e.Step - echoStart));
             var used = new bool[echo.Count];
             int points = 0;
             // Exact matches first, so a near echo never steals an exact one.
             var matched = new bool[call.Count];
             for (int c = 0; c < call.Count; c++)
                 for (int e = 0; e < echo.Count; e++)
-                    if (!used[e] && SameSound(call[c], echo[e]) && call[c].Step == echo[e].Step)
+                    if (!used[e] && SameSound(call[c], echo[e]) && Apart(call[c], echo[e]) == 0)
                     {
                         used[e] = true;
                         matched[c] = true;
@@ -91,7 +101,7 @@ namespace RoomOrchestra
             {
                 if (matched[c]) continue;
                 for (int e = 0; e < echo.Count; e++)
-                    if (!used[e] && SameSound(call[c], echo[e]) && StepsApart(call[c].Step, echo[e].Step) <= StepTolerance)
+                    if (!used[e] && SameSound(call[c], echo[e]) && Apart(call[c], echo[e]) <= StepTolerance)
                     {
                         used[e] = true;
                         points += NearPoints;
@@ -99,6 +109,21 @@ namespace RoomOrchestra
                     }
             }
             return points;
+        }
+
+        static int FirstStep(IReadOnlyList<PhraseNote> phrase)
+        {
+            int first = int.MaxValue;
+            for (int i = 0; i < phrase.Count; i++) first = Math.Min(first, phrase[i].Step);
+            return phrase.Count > 0 ? first : 0;
+        }
+
+        /// <summary>The last step a phrase uses (0 for none): how long it takes to play back.</summary>
+        public static int LastStep(IReadOnlyList<PhraseNote> phrase)
+        {
+            int last = 0;
+            for (int i = 0; i < phrase.Count; i++) last = Math.Max(last, phrase[i].Step);
+            return last;
         }
 
         public static int StepsApart(int a, int b)
@@ -227,7 +252,7 @@ namespace RoomOrchestra
                 if (part.Length < 4 || at < 2) return false;
                 if (!TryInstrument(part[0], out var type)) return false;
                 if (!int.TryParse(part.Substring(1, at - 1), out int note) || note < 0 || note >= NoteMapping.Count) return false;
-                if (!int.TryParse(part.Substring(at + 1), out int step) || step < 0 || step >= MusicClock.StepsPerBar) return false;
+                if (!int.TryParse(part.Substring(at + 1), out int step) || step < 0 || step >= PhraseSteps) return false;
                 phrase.Add(new PhraseNote(type, note, step));
             }
             return phrase.Count <= MaxNotes;
