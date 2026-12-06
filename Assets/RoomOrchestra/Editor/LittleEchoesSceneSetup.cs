@@ -967,7 +967,9 @@ namespace RoomOrchestra.EditorTools
         static readonly Vector2 HandprintHalf = new Vector2(0.08f, 0.095f);
         // From the stand's home (right of the leaf) to beside the title sign's right post, where Flutter on the cloud
         // greets the player without standing between them and the sign.
-        static readonly Vector3 StandFrontOffset = new Vector3(0.16f, 0f, -0.35f);
+        // (owner, 2026-12-05: with the sign at life size its right post reached the cloud, "the cloud is still behind the
+        // signpost"): further right, a little in front of the sign, about 12 cm clear of the post so nothing hides it
+        static readonly Vector3 StandFrontOffset = new Vector3(0.33f, 0f, -0.30f);
 
         /// <summary>One of the title card's choices: a rounded button (controllers) that becomes a dashed handprint leaning
         /// right for a high five (bare hands), its word under it. <paramref name="part"/> names its pieces
@@ -1040,6 +1042,11 @@ namespace RoomOrchestra.EditorTools
             // toward the player).
             Transform Flat(Transform label) { label.localRotation = Quaternion.identity; return label; }
             const float OnButton = -0.0195f; // the buttons are 35 mm deep: their face is 17.5 mm in front of their middle
+            // The maker's mark (owner, 2026-12-05: "the seeking joy logo in the top right corner of the plum sign"): the
+            // white Seeking Joy logo straight on the plum, above the end of "Echoes"; it swings and parks with the sign.
+            var mark = Primitive(PrimitiveType.Quad, "SeekingJoyLogo", hanging, MakersMark(), keepCollider: false);
+            mark.localPosition = On(new Vector3(0.385f, 0.205f, -0.006f));
+            mark.localScale = new Vector3(0.11f, 0.11f, 1f);
             Localize(Flat(Label("TitleSubtitle", UiText.Get(UiTerm.TitleSubtitle, UiLanguage.English), hanging, On(new Vector3(0f, -0.055f, -0.005f)), 0.036f)), UiTerm.TitleSubtitle);
 
             // Three ways in (owner, 2026-11-26: "Story", "Sandbox", "Play together": layout A, "with hand prints for
@@ -1092,6 +1099,45 @@ namespace RoomOrchestra.EditorTools
             var title = root.AddComponent<TitleScreen>();
             title.Configure(card, GameObject.Find("RoomOrchestra")?.transform.Find("BallDispenser/ParkPoint"), intro);
             return title;
+        }
+
+        const string MakersMarkTexture = "Assets/RoomOrchestra/Art/Branding/SeekingJoyLogo.png";
+
+        /// <summary>The Seeking Joy logo's material: unlit, see-through where the logo is (its own art, owner 2026-12-05).</summary>
+        static Material MakersMark()
+        {
+            if (AssetImporter.GetAtPath(MakersMarkTexture) is TextureImporter importer &&
+                (!importer.alphaIsTransparency || importer.wrapMode != TextureWrapMode.Clamp || importer.textureType != TextureImporterType.Default))
+            {
+                importer.textureType = TextureImporterType.Default;
+                importer.alphaIsTransparency = true;
+                importer.wrapMode = TextureWrapMode.Clamp;
+                importer.mipmapEnabled = true;
+                importer.SaveAndReimport();
+            }
+            string path = $"{MaterialDir}/SeekingJoyLogo.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                material = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+                AssetDatabase.CreateAsset(material, path);
+            }
+            material.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(MakersMarkTexture));
+            material.SetColor("_BaseColor", Color.white);
+            material.SetFloat("_Surface", 1f);
+            material.SetFloat("_Blend", 0f);
+            material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            // the frame's alpha must stay solid under the see-through parts: in mixed reality the headset shows the real
+            // room wherever alpha is low, and the logo's clear pixels drew black on the headset (owner, 2026-12-05)
+            material.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+            material.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_ZWrite", 0f);
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.SetOverrideTag("RenderType", "Transparent");
+            material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            EditorUtility.SetDirty(material);
+            return material;
         }
 
         const string TitleLetteringMeshData = "Assets/RoomOrchestra/Art/Title/TitleLetteringMesh.json";
