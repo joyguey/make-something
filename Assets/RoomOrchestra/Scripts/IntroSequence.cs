@@ -148,6 +148,14 @@ namespace RoomOrchestra
             m_HiddenInBush[i] = null;
         }
 
+        // While the title waits, the cloud stays at its title spot beside the sign's post. The headset recentres the
+        // stage a second in, and the leaf pad then put the cloud back at its leaf-side home, right behind the post
+        // (owner, headset 2026-12-05: "it's being blocked by the signpost"); this runs after that, every frame.
+        void LateUpdate()
+        {
+            if (!m_Done && m_Start < 0f && title != null && !title.Parked && stand != null) PoseStand(0f);
+        }
+
         void Update()
         {
             if (m_Done || leaf == null) return;
